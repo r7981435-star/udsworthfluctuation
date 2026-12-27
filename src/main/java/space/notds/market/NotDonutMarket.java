@@ -15,7 +15,6 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
-import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import com.comphenix.protocol.PacketType;
@@ -65,9 +64,6 @@ public final class NotDonutMarket extends JavaPlugin implements Listener {
     private BukkitTask economyEventTask;
     private double economyMultiplier = 1.0;
     private ProtocolManager protocolManager;
-    private BukkitTask visibleLoreTask;
-    private final Map<UUID, Integer> containerStateIds = new HashMap<>();
-    private final Map<UUID, Integer> containerIds = new HashMap<>();
     private final Set<String> excludedTitleKeywords = new HashSet<>(List.of(
             "shop", "sell", "auction", " ah", "ah ", "worth", "market", "price", "confirm sell"));
 
@@ -113,7 +109,6 @@ public final class NotDonutMarket extends JavaPlugin implements Listener {
             Bukkit.getPluginManager().disablePlugin(this);
             return;
         }
-        visibleLoreTask = Bukkit.getScheduler().runTaskTimer(this, this::refreshVisibleInventoryLore, 20L, 20L);
 
         long reapplyTicks = Math.max(1L, getConfig().getLong("reapply-minutes", 1L)) * 1200L;
         Bukkit.getScheduler().runTaskTimer(this, this::applyPrices, reapplyTicks, reapplyTicks);
@@ -143,10 +138,6 @@ public final class NotDonutMarket extends JavaPlugin implements Listener {
                     PacketContainer packet = event.getPacket();
                     try {
                         if (event.getPacketType() == PacketType.Play.Server.WINDOW_ITEMS) {
-                            if (packet.getIntegers().size() > 1) {
-                                containerIds.put(player.getUniqueId(), packet.getIntegers().read(0));
-                                containerStateIds.put(player.getUniqueId(), packet.getIntegers().read(1));
-                            }
                             var items = packet.getItemListModifier();
                             if (items.size() > 0) {
                                 List<ItemStack> source = items.read(0);
@@ -157,11 +148,6 @@ public final class NotDonutMarket extends JavaPlugin implements Listener {
                                 }
                             }
                         } else {
-                            if (packet.getIntegers().size() > 1) {
-                                int containerId = packet.getIntegers().read(0);
-                                if (containerId >= 0) containerIds.put(player.getUniqueId(), containerId);
-                                containerStateIds.put(player.getUniqueId(), packet.getIntegers().read(1));
-                            }
                             var modifier = packet.getItemModifier();
                             if (modifier.size() > 0) {
                                 ItemStack item = modifier.read(0);
@@ -232,46 +218,6 @@ public final class NotDonutMarket extends JavaPlugin implements Listener {
             }
         }
         return null;
-    }
-
-    /**
-     * Re-sends only item slots that have a market price. The server inventory and its item NBT
-     * are never changed; this only updates the client-side view so an already-open tooltip can
-     * pick up a newly changed price without closing/reopening the GUI.
-     */
-    private void refreshVisibleInventoryLore() {
-        if (protocolManager == null) return;
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            if (isExcludedInventory(player)) continue;
-            InventoryView view = player.getOpenInventory();
-            int windowId = containerIds.getOrDefault(player.getUniqueId(), 0);
-            int stateId = containerStateIds.getOrDefault(player.getUniqueId(), 0);
-            for (int slot = 0; slot < view.countSlots(); slot++) {
-                ItemStack actual = view.getItem(slot);
-                ItemStack display = withCurrentWorthLore(actual);
-                if (display == actual || display == null || display.getType().isAir()) continue;
-                try {
-                    PacketContainer update = protocolManager.createPacket(PacketType.Play.Server.SET_SLOT);
-                    update.getModifier().writeDefaults();
-                    var integers = update.getIntegers();
-                    if (integers.size() >= 3) {
-                        integers.write(0, windowId);
-                        integers.write(1, stateId);
-                        integers.write(2, slot);
-                    } else if (integers.size() >= 2) {
-                        integers.write(0, windowId);
-                        integers.write(1, slot);
-                    } else {
-                        continue;
-                    }
-                    update.getItemModifier().write(0, display);
-                    protocolManager.sendServerPacket(player, update, false);
-                } catch (RuntimeException exception) {
-                    getLogger().fine("Could not update visible slot " + slot + " for "
-                            + player.getName() + ": " + exception.getMessage());
-                }
-            }
-        }
     }
 
     private boolean hookIntoUds2() {
@@ -423,16 +369,15 @@ public final class NotDonutMarket extends JavaPlugin implements Listener {
             // Reload worth calculations only. Do not resync inventories: existing item lore
             // stays visually unchanged until that item is naturally sent/updated again.
             worthReload.invoke(udsWorthManager);
+            // Resend using Bukkit's own version-correct inventory packet state.
+            // The packet listener adds lore to the outgoing copy, not the stored item.
+            for (Player player : Bukkit.getOnlinePlayers()) player.updateInventory();
         } catch (ReflectiveOperationException exception) {
             getLogger().severe("Could not apply live UDS2 prices: " + exception);
         }
     }
 
     @EventHandler
-    public void onInventoryClose(InventoryCloseEvent event) {
-        containerIds.put(event.getPlayer().getUniqueId(), 0);
-        containerStateIds.put(event.getPlayer().getUniqueId(), 0);
-    }
 
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
@@ -633,7 +578,6 @@ public final class NotDonutMarket extends JavaPlugin implements Listener {
     public void onDisable() {
         if (marketUpdateTask != null) marketUpdateTask.cancel();
         if (economyEventTask != null) economyEventTask.cancel();
-        if (visibleLoreTask != null) visibleLoreTask.cancel();
         if (protocolManager != null) protocolManager.removePacketListeners(this);
         saveState();
     }
