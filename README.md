@@ -18,13 +18,17 @@ Built for Paper 26.4.1 / Java 25. Other versions may work, but are not guarantee
 - Changes UDS2's live worth configuration in memory; it never overwrites UDS2's original `worth.yml`.
 - Replaces UDS2's default worth line with its exact default colors and amount format, adding a dark-gray `~` before the green dollar sign: `&8~&#00FC00$ &f%price%`.
 - Forces UDS2's per-player Worth Display setting on, including for players who toggle it off.
-- Does not refresh player inventories when market prices change. An already-rendered item's displayed worth stays as-is until that item is naturally updated or sent again; the next render uses the latest price.
+- Adds the worth line to outgoing item packets, so it appears in player inventories and normal container GUIs without changing the actual server-side item.
+- Re-sends only priced item slots in currently open inventories once per second. A hovered item's tooltip can therefore pick up the latest market price without closing the GUI or mutating the stored item.
+- Skips price-oriented menus by default (titles containing shop, sell, auction, AH, worth, market, price, or confirm sell). Additional title keywords can be configured with `lore-excluded-inventory-title-keywords`.
+- Requires ProtocolLib 5.5.0-SNAPSHOT or newer compatible build for the server's Minecraft version.
 
 ## Dependencies
 
 - [UltimateDonutSMP2](https://github.com/BeestoXd/UltimateDonutSMP-V2/tree/main)
+- [ProtocolLib](https://github.com/dmulloy2/ProtocolLib) (required for packet-only item display and live slot updates)
 
-ProtocolLib and PlaceholderAPI are planned/optional integrations; the current price engine does not require them.
+PlaceholderAPI is not required.
 
 ## Commands
 
@@ -45,8 +49,8 @@ The `economy-event-*` settings control economy-wide rises and drops. The global 
 
 Each change must bump the version in both `pom.xml` and `src/main/resources/plugin.yml`. Use semantic versions:
 
-- Patch (1.3.1): fixes and small corrections.
-- Minor (1.4.0): new features.
+- Patch (1.4.1): fixes and small corrections.
+- Minor (1.5.0): new features.
 - Major (2.0.0): breaking changes.
 
 Pushing a versioned commit to `main` builds the JAR and publishes a GitHub Release with the compiled JAR attached. The Actions artifact is also retained for 90 days.
