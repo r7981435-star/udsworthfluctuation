@@ -10,15 +10,18 @@ preferred-max-seconds: 60
 preferred-chance: 0.70
 reapply-minutes: 1
 
-# Individual item multipliers relative to their saved base prices.
-minimum-multiplier: 0.75
-maximum-multiplier: 1.50
-upward-drift: 0.003
-random-down: 0.012
-random-up: 0.018
-crash-chance: 0.025
-crash-min: 0.03
-crash-max: 0.07
+# Larger individual price swings.
+# Each update moves an item by at least minimum-price-change dollars when its
+# multiplier has room to move. Percentage movement is applied as well.
+item-minimum-multiplier: 0.60
+item-maximum-multiplier: 1.75
+minimum-price-change: 0.10
+item-upward-drift: 0.005
+item-random-down: 0.045
+item-random-up: 0.065
+item-crash-chance: 0.035
+item-crash-min: 0.08
+item-crash-max: 0.16
 
 # Whole-economy events: every event affects every item's price at once.
 # An increase or drop compounds the current economy level, within the limits below.
