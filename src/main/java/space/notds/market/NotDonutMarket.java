@@ -8,6 +8,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitTask;
 
 import java.io.File;
 import java.io.IOException;
@@ -30,6 +31,7 @@ public final class NotDonutMarket extends JavaPlugin {
     private Method worthResync;
     private File dataFile;
     private YamlConfiguration state;
+    private BukkitTask marketUpdateTask;
 
     @Override
     public void onEnable() {
@@ -63,10 +65,8 @@ public final class NotDonutMarket extends JavaPlugin {
         applyPrices();
 
         long reapplyTicks = Math.max(1L, getConfig().getLong("reapply-minutes", 1L)) * 1200L;
-        long updateTicks = Math.max(1L, getConfig().getLong("update-minutes", 15L)) * 1200L;
-
         Bukkit.getScheduler().runTaskTimer(this, this::applyPrices, reapplyTicks, reapplyTicks);
-        Bukkit.getScheduler().runTaskTimer(this, this::advanceMarket, updateTicks, updateTicks);
+        scheduleNextMarketUpdate();
 
         getLogger().info("Market enabled for " + basePrices.size() + " UDS2 worth entries.");
     }
@@ -139,7 +139,7 @@ public final class NotDonutMarket extends JavaPlugin {
         }
     }
 
-    private void advanceMarket() {
+    private void scheduleNextMarketUpdate() {\n        if (marketUpdateTask != null) marketUpdateTask.cancel();\n\n        int min = Math.max(1, getConfig().getInt("update-min-seconds", 15));\n        int max = Math.max(min, getConfig().getInt("update-max-seconds", 120));\n        int preferredMin = Math.max(min, getConfig().getInt("preferred-min-seconds", 30));\n        int preferredMax = Math.min(max, Math.max(preferredMin, getConfig().getInt("preferred-max-seconds", 60)));\n        double preferredChance = clamp(getConfig().getDouble("preferred-chance", 0.70), 0.0, 1.0);\n\n        int seconds;\n        double roll = random.nextDouble();\n        if (roll < preferredChance) {\n            seconds = random.nextInt(preferredMax - preferredMin + 1) + preferredMin;\n        } else if (roll < preferredChance + (1.0 - preferredChance) / 2.0) {\n            int shortMax = Math.min(max, preferredMin);\n            seconds = random.nextInt(Math.max(1, shortMax - min + 1)) + min;\n        } else {\n            int longMin = Math.min(max, preferredMax);\n            seconds = random.nextInt(Math.max(1, max - longMin + 1)) + longMin;\n        }\n\n        long delayTicks = seconds * 20L;\n        marketUpdateTask = Bukkit.getScheduler().runTaskLater(this, () -> {\n            advanceMarket();\n            scheduleNextMarketUpdate();\n        }, delayTicks);\n    }\n\n    private void advanceMarket() {
         double min = getConfig().getDouble("minimum-multiplier", 0.75);
         double max = getConfig().getDouble("maximum-multiplier", 1.50);
         double drift = getConfig().getDouble("upward-drift", 0.003);
@@ -190,12 +190,13 @@ public final class NotDonutMarket extends JavaPlugin {
             }
             reloadConfig();
             applyPrices();
+            scheduleNextMarketUpdate();
             sender.sendMessage(ChatColor.GREEN + "Market configuration reloaded and live prices reapplied.");
             return true;
         }
 
         sender.sendMessage(ChatColor.GOLD + "" + ChatColor.BOLD + "NOT DONUT SMP MARKET");
-        sender.sendMessage(ChatColor.GRAY + "Prices update every " + getConfig().getLong("update-minutes", 15) + " minutes.");
+        sender.sendMessage(ChatColor.GRAY + "Prices update every 15-120 seconds (usually 30-60).");
         List<Map.Entry<String, Double>> movers = new ArrayList<>(multipliers.entrySet());
         movers.sort(Comparator.comparingDouble(entry -> Math.abs(entry.getValue() - 1.0)));
         int shown = 0;
@@ -213,6 +214,7 @@ public final class NotDonutMarket extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (marketUpdateTask != null) marketUpdateTask.cancel();
         saveState();
     }
 }
