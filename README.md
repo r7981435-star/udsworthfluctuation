@@ -37,7 +37,7 @@ A dynamic market display plugin for **Ultimate Donut SMP V2 (UDS2)**.
 
 NotDonutMarket adds a moving market to UDS2's existing worth system. Individual item prices fluctuate independently, while occasional economy-wide events move prices across the market together.
 
-It is designed to display the current worth wherever an item is viewed, without permanently rewriting the item just to show its price.
+It displays current worth in supported inventory views without permanently rewriting items just to show their price. The `/shop` and `/ah` (Auction House) interfaces are intentionally excluded.
 
 ## Visual reference
 
@@ -45,7 +45,7 @@ The following images are the original project reference images.
 
 ### Worth display across inventories
 
-Shows worth lore in player inventories, chests, ender chests, `/sell`, `/shop`, auction menus, and other inventory screens.
+Shows the general worth-display concept. **Current behavior intentionally excludes `/shop` and `/ah`**, even though those older illustrative screenshots show them.
 
 ![NotDonutMarket inventory showcase](NotDonutMarket%20Plugin%20Showcase-1.png)
 
@@ -67,6 +67,7 @@ Shows the UDS2 base worth, independent item fluctuations, global economy events,
 - **Generated starting values** — vanilla items without an existing UDS2 worth entry can receive generated starting values.
 - **No overwrite of UDS2 worth.yml** — live worth values are adjusted in memory; the original UDS2 worth configuration is not overwritten.
 - **Display-only worth lore** — outgoing item display copies receive the worth line; the actual server-side item is not permanently modified for display.
+- **Shop and auction exclusions** — `/shop` and `/ah` do not receive worth lore; supported inventories such as player inventory, chests, ender chests, and `/sell` continue to display it.
 - **Live open-inventory updates** — priced slots in open inventories are resent periodically so displayed worth can keep up with market changes.
 - **UDS2 worth line styling** — preserves the default worth line colors and amount format, with a dark-gray `~` before the green dollar sign: `&8~&#00FC00$ &f%price%`.
 - **Worth display enforcement** — forces UDS2's per-player Worth Display setting on, including for players who toggle it off.
