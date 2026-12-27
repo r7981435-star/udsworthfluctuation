@@ -34,3 +34,14 @@ economy-drop-min: 0.55
 economy-drop-max: 0.80
 economy-minimum-multiplier: 0.35
 economy-maximum-multiplier: 2.50
+
+# Inventory titles containing these words will not receive market worth lore.
+lore-excluded-inventory-title-keywords:
+  - shop
+  - sell
+  - auction
+  - ah
+  - worth
+  - market
+  - price
+  - confirm sell
