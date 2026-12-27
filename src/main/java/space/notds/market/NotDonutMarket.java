@@ -378,8 +378,6 @@ public final class NotDonutMarket extends JavaPlugin implements Listener {
     }
 
     @EventHandler
-
-    @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
         Bukkit.getScheduler().runTaskLater(this, () -> enforceWorthDisplay(event.getPlayer()), 2L);
     }
