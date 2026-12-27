@@ -1,0 +1,14 @@
+name: NotDonutMarket
+version: 1.0.0
+main: space.notds.market.NotDonutMarket
+api-version: '1.21'
+depend:
+  - UltimateDonutSmp2
+commands:
+  market:
+    description: View the Not Donut SMP item market
+    usage: /market
+permissions:
+  notdonutmarket.admin:
+    description: Manage the market
+    default: op
