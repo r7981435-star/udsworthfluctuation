@@ -4,3 +4,5 @@ This is a plugin that runs alongside Ultimate Donut SMP V2, and it simulates how
 
 Dependencies:
   <a href="https://github.com/BeestoXd/UltimateDonutSMP-V2/tree/main">UltimateDonutSMP2</a>
+  <a href="https://protocollib.net/">ProtocolLib</a>
+  <a href="https://modrinth.com/plugin/placeholderapi">PlaceholderAPI</a>
