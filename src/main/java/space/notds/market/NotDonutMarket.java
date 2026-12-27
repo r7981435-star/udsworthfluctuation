@@ -8,6 +8,10 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -21,7 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
-public final class NotDonutMarket extends JavaPlugin {
+public final class NotDonutMarket extends JavaPlugin implements Listener {
     private final Random random = new Random();
     private final Map<String, Double> basePrices = new LinkedHashMap<>();
     private final Map<String, Double> multipliers = new LinkedHashMap<>();
@@ -29,7 +33,12 @@ public final class NotDonutMarket extends JavaPlugin {
     private Object udsWorthManager;
     private Object udsWorthConfig;
     private Method worthReload;
-    private Method worthResync;
+    private Object udsPlayerDataManager;
+    private Method getPlayerData;
+    private Method isWorthDisplayEnabled;
+    private Method setWorthDisplayEnabled;
+    private Method saveAllPlayerData;
+    private Method syncWorthDisplay;
     private File dataFile;
     private YamlConfiguration state;
     private BukkitTask marketUpdateTask;
@@ -76,6 +85,9 @@ public final class NotDonutMarket extends JavaPlugin {
 
         long reapplyTicks = Math.max(1L, getConfig().getLong("reapply-minutes", 1L)) * 1200L;
         Bukkit.getScheduler().runTaskTimer(this, this::applyPrices, reapplyTicks, reapplyTicks);
+        Bukkit.getPluginManager().registerEvents(this, this);
+        Bukkit.getScheduler().runTaskTimer(this, this::enforceWorthDisplayForOnlinePlayers, 20L, 20L);
+        Bukkit.getScheduler().runTask(this, this::enforceWorthDisplayForOnlinePlayers);
         scheduleNextMarketUpdate();
         scheduleNextEconomyEvent();
 
@@ -89,10 +101,25 @@ public final class NotDonutMarket extends JavaPlugin {
         if (uds == null || !uds.isEnabled()) return false;
         try {
             Object configManager = uds.getClass().getMethod("getConfigManager").invoke(uds);
+            Object udsConfig = configManager.getClass().getMethod("getConfig").invoke(configManager);
+            Method configSet = udsConfig.getClass().getMethod("set", String.class, Object.class);
+            configSet.invoke(udsConfig, "PRICE-TAG.ENABLED", true);
+            configSet.invoke(udsConfig, "PRICE-TAG.FORMAT", "&8~&#00FC00$ &f%price%");
+
             udsWorthConfig = configManager.getClass().getMethod("getWorth").invoke(configManager);
             udsWorthManager = uds.getClass().getMethod("getWorthManager").invoke(uds);
             worthReload = udsWorthManager.getClass().getMethod("reload");
-            worthResync = udsWorthManager.getClass().getMethod("resyncOnlineWorthDisplays");
+            syncWorthDisplay = udsWorthManager.getClass().getMethod("syncWorthDisplay", Player.class, boolean.class);
+
+            udsPlayerDataManager = uds.getClass().getMethod("getPlayerDataManager").invoke(uds);
+            getPlayerData = udsPlayerDataManager.getClass().getMethod("get", Player.class);
+            Class<?> playerDataClass = Class.forName(
+                    "com.bx.ultimateDonutSmp2.models.PlayerData", true, uds.getClass().getClassLoader());
+            isWorthDisplayEnabled = playerDataClass.getMethod("isWorthDisplayEnabled");
+            setWorthDisplayEnabled = playerDataClass.getMethod("setWorthDisplayEnabled", boolean.class);
+            saveAllPlayerData = udsPlayerDataManager.getClass().getMethod("saveAll");
+
+            getLogger().info("UDS2 worth lore overridden: &8~&#00FC00$ &f%price% (always enabled).");
             return udsWorthConfig != null && udsWorthManager != null;
         } catch (ReflectiveOperationException exception) {
             getLogger().severe("UDS2 API hook failed: " + exception);
@@ -215,10 +242,38 @@ public final class NotDonutMarket extends JavaPlugin {
                 double adjusted = entry.getValue() * itemMultiplier * economyMultiplier;
                 set.invoke(udsWorthConfig, entry.getKey(), adjusted);
             }
+            // Reload worth calculations only. Do not resync inventories: existing item lore
+            // stays visually unchanged until that item is naturally sent/updated again.
             worthReload.invoke(udsWorthManager);
-            worthResync.invoke(udsWorthManager);
         } catch (ReflectiveOperationException exception) {
             getLogger().severe("Could not apply live UDS2 prices: " + exception);
+        }
+    }
+
+    @EventHandler
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        Bukkit.getScheduler().runTaskLater(this, () -> enforceWorthDisplay(event.getPlayer()), 2L);
+    }
+
+    private void enforceWorthDisplayForOnlinePlayers() {
+        for (Player player : Bukkit.getOnlinePlayers()) enforceWorthDisplay(player);
+    }
+
+    private void enforceWorthDisplay(Player player) {
+        if (player == null || !player.isOnline() || udsPlayerDataManager == null) return;
+        try {
+            Object data = getPlayerData.invoke(udsPlayerDataManager, player);
+            if (data == null) return;
+            boolean enabled = (Boolean) isWorthDisplayEnabled.invoke(data);
+            if (!enabled) {
+                setWorthDisplayEnabled.invoke(data, true);
+                // A one-time sync is needed only when a player disables the setting or joins.
+                // Market price updates never trigger inventory resyncs.
+                syncWorthDisplay.invoke(udsWorthManager, player, true);
+                saveAllPlayerData.invoke(udsPlayerDataManager);
+            }
+        } catch (ReflectiveOperationException exception) {
+            getLogger().warning("Could not enforce UDS2 worth display for " + player.getName() + ": " + exception.getMessage());
         }
     }
 
