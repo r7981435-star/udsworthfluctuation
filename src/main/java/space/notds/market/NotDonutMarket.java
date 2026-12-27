@@ -12,6 +12,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.inventory.InventoryView;
@@ -66,6 +67,7 @@ public final class NotDonutMarket extends JavaPlugin implements Listener {
     private ProtocolManager protocolManager;
     private BukkitTask visibleLoreTask;
     private final Map<UUID, Integer> containerStateIds = new HashMap<>();
+    private final Map<UUID, Integer> containerIds = new HashMap<>();
     private final Set<String> excludedTitleKeywords = new HashSet<>(List.of(
             "shop", "sell", "auction", " ah", "ah ", "worth", "market", "price", "confirm sell"));
 
@@ -136,6 +138,7 @@ public final class NotDonutMarket extends JavaPlugin implements Listener {
                     try {
                         if (event.getPacketType() == PacketType.Play.Server.WINDOW_ITEMS) {
                             if (packet.getIntegers().size() > 1) {
+                                containerIds.put(player.getUniqueId(), packet.getIntegers().read(0));
                                 containerStateIds.put(player.getUniqueId(), packet.getIntegers().read(1));
                             }
                             var items = packet.getItemListModifier();
@@ -149,6 +152,8 @@ public final class NotDonutMarket extends JavaPlugin implements Listener {
                             }
                         } else {
                             if (packet.getIntegers().size() > 1) {
+                                int containerId = packet.getIntegers().read(0);
+                                if (containerId >= 0) containerIds.put(player.getUniqueId(), containerId);
                                 containerStateIds.put(player.getUniqueId(), packet.getIntegers().read(1));
                             }
                             var modifier = packet.getItemModifier();
@@ -233,12 +238,7 @@ public final class NotDonutMarket extends JavaPlugin implements Listener {
         for (Player player : Bukkit.getOnlinePlayers()) {
             if (isExcludedInventory(player)) continue;
             InventoryView view = player.getOpenInventory();
-            int windowId;
-            try {
-                windowId = view.getWindowId();
-            } catch (Throwable ignored) {
-                windowId = 0;
-            }
+            int windowId = containerIds.getOrDefault(player.getUniqueId(), 0);
             int stateId = containerStateIds.getOrDefault(player.getUniqueId(), 0);
             for (int slot = 0; slot < view.countSlots(); slot++) {
                 ItemStack actual = view.getItem(slot);
@@ -420,6 +420,12 @@ public final class NotDonutMarket extends JavaPlugin implements Listener {
         } catch (ReflectiveOperationException exception) {
             getLogger().severe("Could not apply live UDS2 prices: " + exception);
         }
+    }
+
+    @EventHandler
+    public void onInventoryClose(InventoryCloseEvent event) {
+        containerIds.put(event.getPlayer().getUniqueId(), 0);
+        containerStateIds.put(event.getPlayer().getUniqueId(), 0);
     }
 
     @EventHandler
