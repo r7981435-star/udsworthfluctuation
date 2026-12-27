@@ -204,7 +204,7 @@ public final class NotDonutMarket extends JavaPlugin implements Listener {
 
         DecimalFormat format = new DecimalFormat("#,##0.##",
                 DecimalFormatSymbols.getInstance(Locale.US));
-        String worthLine = ChatColor.DARK_GRAY + "~" + ChatColor.COLOR_CHAR + "x00FC00$ "
+        String worthLine = ChatColor.DARK_GRAY + "~" + "§x§0§0§F§C§0§0$ "
                 + ChatColor.WHITE + format.format(price);
         lore.add(worthLine);
         meta.setLore(lore);
