@@ -3,7 +3,6 @@ package space.notds.market;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
-import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
@@ -170,29 +169,11 @@ public final class NotDonutMarket extends JavaPlugin implements Listener {
     }
 
     private boolean isExcludedInventory(Player player) {
-        if (player == null) return true;
-        // Never rewrite packets belonging to a container/custom GUI (including UDS2 /shop).
-        // Only decorate the normal player-inventory view; container packets must remain untouched.
-        try {
-            if (player.getOpenInventory().getTopInventory().getType() != InventoryType.CRAFTING) {
-                return true;
-            }
-        } catch (Throwable ignored) {
-            return true;
-        }
-        String title;
-        try {
-            title = player.getOpenInventory().getTitle().toLowerCase(Locale.ROOT);
-        } catch (Throwable ignored) {
-            return false;
-        }
-        for (String keyword : excludedTitleKeywords) {
-            if (title.contains(keyword)) return true;
-        }
-        for (String keyword : getConfig().getStringList("lore-excluded-inventory-title-keywords")) {
-            if (!keyword.isBlank() && title.contains(keyword.toLowerCase(Locale.ROOT))) return true;
-        }
-        return false;
+        // Worth lore is a client-side display overlay, so apply it to every inventory view:
+        // player inventory, chests, ender chests, /sell, /shop, and auction/container GUIs.
+        // Only mutate outgoing ItemStack values; do not change packet IDs, slot indices,
+        // container state IDs, or server-side inventory contents.
+        return player == null;
     }
 
     private ItemStack withCurrentWorthLore(ItemStack original) {
