@@ -9,7 +9,8 @@ Built for Paper 26.4.1 / Java 25. Other versions may work, but are not guarantee
 - Hooks into UltimateDonutSmp2's existing worth manager.
 - Keeps UDS2's existing `/worth` and `/sell` systems; it does not replace the economy.
 - Every player sees the same server-wide prices.
-- Individual item prices move independently every 15–120 seconds (usually 30–60 seconds).
+- Individual item prices move independently every 15–120 seconds (usually 30–60 seconds), with stronger 4.5–6.5% swings and occasional 8–16% item drops.
+- Low-priced items get a minimum $0.10 movement per update when their multiplier has room, preventing tiny one-cent changes.
 - Occasional market dips affect individual items.
 - **Whole-economy events** occasionally raise or drop the entire base economy, changing every item at once.
 - Saves base prices, item multipliers, and the global economy multiplier across restarts.
@@ -33,14 +34,16 @@ Permission: `notdonutmarket.admin` (operator by default).
 
 See `plugins/NotDonutMarket/config.yml`.
 
+`item-random-down`, `item-random-up`, and `item-crash-*` control individual price volatility. `minimum-price-change` sets the minimum dollar movement per item update. New settings are merged into an existing config on startup without overwriting your existing custom values.
+
 The `economy-event-*` settings control economy-wide rises and drops. The global multiplier compounds over time and is clamped between `economy-minimum-multiplier` and `economy-maximum-multiplier`.
 
 ## Releases and versioning
 
 Each change must bump the version in both `pom.xml` and `src/main/resources/plugin.yml`. Use semantic versions:
 
-- Patch (1.1.1): fixes and small corrections.
-- Minor (1.2.0): new features.
+- Patch (1.2.1): fixes and small corrections.
+- Minor (1.3.0): new features.
 - Major (2.0.0): breaking changes.
 
 Pushing a versioned commit to `main` builds the JAR and publishes a GitHub Release with the compiled JAR attached. The Actions artifact is also retained for 90 days.
