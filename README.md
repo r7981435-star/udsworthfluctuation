@@ -2,7 +2,9 @@
 
 A dynamic market simulation plugin that runs alongside **Ultimate Donut SMP V2**. It models the way DonutSMP's economy moves: individual item prices fluctuate, and occasionally the entire economy rises or drops together.
 
-Built for Paper 26.4.1 / Java 25. Other versions may work, but are not guaranteed.
+**Development disclosure:** Everything in this project—including its code, configuration, and documentation—is made using ChatGPT.
+
+**Compatibility:** The verified target is **Paper 26.4.1 with Java 25**. Functionality on any version other than Paper 26.4.1 is unverified and is not guaranteed. Other server software or Minecraft/Paper versions have not been confirmed to work.
 
 ## Features
 
@@ -20,7 +22,6 @@ Built for Paper 26.4.1 / Java 25. Other versions may work, but are not guarantee
 - Forces UDS2's per-player Worth Display setting on, including for players who toggle it off.
 - Adds the worth line to outgoing item packets, so it appears in player inventories and normal container GUIs without changing the actual server-side item.
 - Re-sends only priced item slots in currently open inventories once per second. A hovered item's tooltip can therefore pick up the latest market price without closing the GUI or mutating the stored item.
-- Skips price-oriented menus by default (titles containing shop, sell, auction, AH, worth, market, price, or confirm sell). Additional title keywords can be configured with `lore-excluded-inventory-title-keywords`.
 - Requires ProtocolLib 5.5.0-SNAPSHOT or newer compatible build for the server's Minecraft version.
 
 ## Dependencies
