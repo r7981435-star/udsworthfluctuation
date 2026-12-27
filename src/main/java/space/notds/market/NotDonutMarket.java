@@ -180,7 +180,7 @@ public final class NotDonutMarket extends JavaPlugin implements Listener {
         String normalized = ChatColor.stripColor(title).toLowerCase(Locale.ROOT).trim();
         return normalized.contains("shop")
                 || normalized.contains("auction")
-                || normalized.matches(".*\\\\bah\\\\b.*");
+                || normalized.matches(".*\\bah\\b.*");
     }
 
     private ItemStack withCurrentWorthLore(ItemStack original) {
