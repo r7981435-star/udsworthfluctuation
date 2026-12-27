@@ -39,6 +39,8 @@ public final class NotDonutMarket extends JavaPlugin {
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        getConfig().options().copyDefaults(true);
+        saveConfig();
         if (!hookIntoUds2()) {
             getLogger().severe("Could not hook into UltimateDonutSmp2's worth API. Disabling.");
             Bukkit.getPluginManager().disablePlugin(this);
@@ -129,8 +131,8 @@ public final class NotDonutMarket extends JavaPlugin {
                 }
                 double multiplier = state.getDouble("multipliers." + childPath, 1.0);
                 multipliers.put(childPath, clamp(multiplier,
-                        getConfig().getDouble("minimum-multiplier", 0.75),
-                        getConfig().getDouble("maximum-multiplier", 1.50)));
+                        getConfig().getDouble("item-minimum-multiplier", 0.75),
+                        getConfig().getDouble("item-maximum-multiplier", 1.50)));
             }
         }
     }
@@ -155,8 +157,8 @@ public final class NotDonutMarket extends JavaPlugin {
             basePrices.put(path, generatedBase);
             double multiplier = state.getDouble("multipliers." + path, 1.0);
             multipliers.put(path, clamp(multiplier,
-                    getConfig().getDouble("minimum-multiplier", 0.75),
-                    getConfig().getDouble("maximum-multiplier", 1.50)));
+                    getConfig().getDouble("item-minimum-multiplier", 0.75),
+                    getConfig().getDouble("item-maximum-multiplier", 1.50)));
             added++;
         }
         getLogger().info("Added " + added + " automatically priced Minecraft items; total market entries: "
@@ -248,14 +250,15 @@ public final class NotDonutMarket extends JavaPlugin {
     }
 
     private void advanceMarket() {
-        double min = getConfig().getDouble("minimum-multiplier", 0.75);
-        double max = getConfig().getDouble("maximum-multiplier", 1.50);
-        double drift = getConfig().getDouble("upward-drift", 0.003);
-        double down = getConfig().getDouble("random-down", 0.012);
-        double up = getConfig().getDouble("random-up", 0.018);
-        double crashChance = getConfig().getDouble("crash-chance", 0.025);
-        double crashMin = getConfig().getDouble("crash-min", 0.03);
-        double crashMax = getConfig().getDouble("crash-max", 0.07);
+        double min = getConfig().getDouble("item-minimum-multiplier", 0.60);
+        double max = getConfig().getDouble("item-maximum-multiplier", 1.75);
+        double drift = getConfig().getDouble("item-upward-drift", 0.005);
+        double down = getConfig().getDouble("item-random-down", 0.045);
+        double up = getConfig().getDouble("item-random-up", 0.065);
+        double crashChance = getConfig().getDouble("item-crash-chance", 0.035);
+        double crashMin = getConfig().getDouble("item-crash-min", 0.08);
+        double crashMax = getConfig().getDouble("item-crash-max", 0.16);
+        double minimumPriceChange = Math.max(0.0, getConfig().getDouble("minimum-price-change", 0.10));
 
         for (String path : multipliers.keySet()) {
             double change = (random.nextDouble() * (down + up)) - down + drift;
@@ -263,6 +266,12 @@ public final class NotDonutMarket extends JavaPlugin {
                 change -= crashMin + random.nextDouble() * Math.max(0.0, crashMax - crashMin);
             }
             double current = multipliers.get(path);
+            double currentPrice = basePrices.getOrDefault(path, 0.0) * current * economyMultiplier;
+            if (minimumPriceChange > 0.0 && currentPrice > 0.0
+                    && Math.abs(currentPrice * change) < minimumPriceChange) {
+                double direction = change < 0.0 ? -1.0 : 1.0;
+                change = direction * minimumPriceChange / currentPrice;
+            }
             multipliers.put(path, clamp(current * (1.0 + change), min, max));
         }
 
