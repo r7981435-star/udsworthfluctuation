@@ -139,7 +139,35 @@ public final class NotDonutMarket extends JavaPlugin {
         }
     }
 
-    private void scheduleNextMarketUpdate() {\n        if (marketUpdateTask != null) marketUpdateTask.cancel();\n\n        int min = Math.max(1, getConfig().getInt("update-min-seconds", 15));\n        int max = Math.max(min, getConfig().getInt("update-max-seconds", 120));\n        int preferredMin = Math.max(min, getConfig().getInt("preferred-min-seconds", 30));\n        int preferredMax = Math.min(max, Math.max(preferredMin, getConfig().getInt("preferred-max-seconds", 60)));\n        double preferredChance = clamp(getConfig().getDouble("preferred-chance", 0.70), 0.0, 1.0);\n\n        int seconds;\n        double roll = random.nextDouble();\n        if (roll < preferredChance) {\n            seconds = random.nextInt(preferredMax - preferredMin + 1) + preferredMin;\n        } else if (roll < preferredChance + (1.0 - preferredChance) / 2.0) {\n            int shortMax = Math.min(max, preferredMin);\n            seconds = random.nextInt(Math.max(1, shortMax - min + 1)) + min;\n        } else {\n            int longMin = Math.min(max, preferredMax);\n            seconds = random.nextInt(Math.max(1, max - longMin + 1)) + longMin;\n        }\n\n        long delayTicks = seconds * 20L;\n        marketUpdateTask = Bukkit.getScheduler().runTaskLater(this, () -> {\n            advanceMarket();\n            scheduleNextMarketUpdate();\n        }, delayTicks);\n    }\n\n    private void advanceMarket() {
+    private void scheduleNextMarketUpdate() {
+        if (marketUpdateTask != null) marketUpdateTask.cancel();
+
+        int min = Math.max(1, getConfig().getInt("update-min-seconds", 15));
+        int max = Math.max(min, getConfig().getInt("update-max-seconds", 120));
+        int preferredMin = Math.max(min, getConfig().getInt("preferred-min-seconds", 30));
+        int preferredMax = Math.min(max, Math.max(preferredMin, getConfig().getInt("preferred-max-seconds", 60)));
+        double preferredChance = clamp(getConfig().getDouble("preferred-chance", 0.70), 0.0, 1.0);
+
+        int seconds;
+        double roll = random.nextDouble();
+        if (roll < preferredChance) {
+            seconds = random.nextInt(preferredMax - preferredMin + 1) + preferredMin;
+        } else if (roll < preferredChance + (1.0 - preferredChance) / 2.0) {
+            int shortMax = Math.min(max, preferredMin);
+            seconds = random.nextInt(Math.max(1, shortMax - min + 1)) + min;
+        } else {
+            int longMin = Math.min(max, preferredMax);
+            seconds = random.nextInt(Math.max(1, max - longMin + 1)) + longMin;
+        }
+
+        long delayTicks = seconds * 20L;
+        marketUpdateTask = Bukkit.getScheduler().runTaskLater(this, () -> {
+            advanceMarket();
+            scheduleNextMarketUpdate();
+        }, delayTicks);
+    }
+
+    private void advanceMarket() {
         double min = getConfig().getDouble("minimum-multiplier", 0.75);
         double max = getConfig().getDouble("maximum-multiplier", 1.50);
         double drift = getConfig().getDouble("upward-drift", 0.003);
