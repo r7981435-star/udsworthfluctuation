@@ -169,11 +169,18 @@ public final class NotDonutMarket extends JavaPlugin implements Listener {
     }
 
     private boolean isExcludedInventory(Player player) {
-        // Worth lore is a client-side display overlay, so apply it to every inventory view:
-        // player inventory, chests, ender chests, /sell, /shop, and auction/container GUIs.
-        // Only mutate outgoing ItemStack values; do not change packet IDs, slot indices,
-        // container state IDs, or server-side inventory contents.
-        return player == null;
+        if (player == null) return true;
+
+        // Do not decorate /shop or /ah (Auction House) screens. The outgoing
+        // WINDOW_ITEMS packet includes both the top GUI and the player's lower
+        // inventory, so excluding the packet keeps worth text out of the entire GUI.
+        String title = player.getOpenInventory().getTitle();
+        if (title == null) return false;
+
+        String normalized = ChatColor.stripColor(title).toLowerCase(Locale.ROOT).trim();
+        return normalized.contains("shop")
+                || normalized.contains("auction")
+                || normalized.matches(".*\\\\bah\\\\b.*");
     }
 
     private ItemStack withCurrentWorthLore(ItemStack original) {
