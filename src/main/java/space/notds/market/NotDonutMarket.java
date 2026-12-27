@@ -108,6 +108,12 @@ public final class NotDonutMarket extends JavaPlugin implements Listener {
 
         saveState();
         applyPrices();
+        if (!hookPacketDisplay()) {
+            getLogger().severe("Could not enable the ProtocolLib item display hook. Disabling.");
+            Bukkit.getPluginManager().disablePlugin(this);
+            return;
+        }
+        visibleLoreTask = Bukkit.getScheduler().runTaskTimer(this, this::refreshVisibleInventoryLore, 20L, 20L);
 
         long reapplyTicks = Math.max(1L, getConfig().getLong("reapply-minutes", 1L)) * 1200L;
         Bukkit.getScheduler().runTaskTimer(this, this::applyPrices, reapplyTicks, reapplyTicks);
@@ -260,7 +266,7 @@ public final class NotDonutMarket extends JavaPlugin implements Listener {
                     }
                     update.getItemModifier().write(0, display);
                     protocolManager.sendServerPacket(player, update, false);
-                } catch (InvocationTargetException | RuntimeException exception) {
+                } catch (RuntimeException exception) {
                     getLogger().fine("Could not update visible slot " + slot + " for "
                             + player.getName() + ": " + exception.getMessage());
                 }
@@ -627,6 +633,8 @@ public final class NotDonutMarket extends JavaPlugin implements Listener {
     public void onDisable() {
         if (marketUpdateTask != null) marketUpdateTask.cancel();
         if (economyEventTask != null) economyEventTask.cancel();
+        if (visibleLoreTask != null) visibleLoreTask.cancel();
+        if (protocolManager != null) protocolManager.removePacketListeners(this);
         saveState();
     }
 }
