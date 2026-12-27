@@ -198,7 +198,8 @@ public final class NotDonutMarket extends JavaPlugin implements Listener {
         if (meta == null) return display;
         List<String> lore = meta.hasLore() ? new ArrayList<>(meta.getLore()) : new ArrayList<>();
         lore.removeIf(line -> {
-            String plain = ChatColor.stripColor(ChatColor.translateAlternateColorCodes('&', line));
+            String withoutHex = line.replaceAll("(?i)§x(§[0-9a-f]){6}", "");
+            String plain = ChatColor.stripColor(ChatColor.translateAlternateColorCodes('&', withoutHex));
             return plain != null && plain.trim().matches("~?\\$\\s*[0-9][0-9,]*(\\.[0-9]+)?");
         });
 
