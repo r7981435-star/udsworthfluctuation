@@ -6,6 +6,20 @@ A dynamic market simulation plugin that runs alongside **Ultimate Donut SMP V2**
 
 **Compatibility:** The verified target is **Paper 26.4.1 with Java 25**. Functionality on any version other than Paper 26.4.1 is unverified and is not guaranteed. Other server software or Minecraft/Paper versions have not been confirmed to work.
 
+## Visual references
+
+### Where worth lore appears
+
+The diagrams show how item worth is displayed in player inventories, chests, ender chests, and custom inventory menus.
+
+![Inventory and container worth display](docs/images/inventory-coverage.svg)
+
+### How the market works
+
+UDS2's base worth values are adjusted by independent item fluctuations and occasional global economy events; the resulting worth is shown in inventory views as display-only lore.
+
+![NotDonutMarket price flow](docs/images/market-flow.svg)
+
 ## Features
 
 - Hooks into UltimateDonutSmp2's existing worth manager.
