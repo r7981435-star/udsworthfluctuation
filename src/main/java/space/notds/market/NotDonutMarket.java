@@ -2,6 +2,7 @@ package space.notds.market;
 
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
+import org.bukkit.Material;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
@@ -56,10 +57,11 @@ public final class NotDonutMarket extends JavaPlugin {
         state = YamlConfiguration.loadConfiguration(dataFile);
 
         if (!capturePrices()) {
-            getLogger().severe("No numeric values were found under UDS2 worth.yml PRICES.");
+            getLogger().severe("Could not find UDS2 worth.yml PRICES section or any configured prices.");
             Bukkit.getPluginManager().disablePlugin(this);
             return;
         }
+        addEveryVanillaItem();
 
         saveState();
         applyPrices();
@@ -122,6 +124,80 @@ public final class NotDonutMarket extends JavaPlugin {
                         getConfig().getDouble("maximum-multiplier", 1.50)));
             }
         }
+    }
+
+    /** Adds every item Material known by the running Paper server. Existing UDS2 worth entries win. */
+    private void addEveryVanillaItem() {
+        int added = 0;
+        for (Material material : Material.values()) {
+            if (!material.isItem() || material.isAir()) continue;
+
+            String materialName = material.name();
+            boolean alreadyConfigured = basePrices.keySet().stream()
+                    .anyMatch(path -> path.equalsIgnoreCase("PRICES." + materialName)
+                            || path.toUpperCase(java.util.Locale.ROOT).endsWith("." + materialName));
+            if (alreadyConfigured) continue;
+
+            String path = "PRICES." + materialName;
+            double generatedBase = estimateBasePrice(material);
+            double savedBase = state.getDouble("base." + path, Double.NaN);
+            if (Double.isFinite(savedBase) && savedBase > 0.0) generatedBase = savedBase;
+
+            basePrices.put(path, generatedBase);
+            double multiplier = state.getDouble("multipliers." + path, 1.0);
+            multipliers.put(path, clamp(multiplier,
+                    getConfig().getDouble("minimum-multiplier", 0.75),
+                    getConfig().getDouble("maximum-multiplier", 1.50)));
+            added++;
+        }
+        getLogger().info("Added " + added + " automatically priced Minecraft items; total market entries: "
+                + basePrices.size() + ".");
+    }
+
+    /*
+     * Conservative generated starting prices for materials missing from UDS2's
+     * worth.yml. These are only used when UDS2 has no configured price.
+     */
+    private double estimateBasePrice(Material material) {
+        String name = material.name();
+        if (name.equals("DRAGON_EGG")) return 5000.0;
+        if (name.equals("ELYTRA")) return 2500.0;
+        if (name.equals("NETHER_STAR")) return 1200.0;
+        if (name.contains("NETHERITE")) return 500.0;
+        if (name.equals("TOTEM_OF_UNDYING")) return 600.0;
+        if (name.equals("TRIDENT")) return 450.0;
+        if (name.equals("ENCHANTED_GOLDEN_APPLE")) return 1000.0;
+        if (name.equals("BEACON")) return 350.0;
+        if (name.contains("ANCIENT_DEBRIS")) return 250.0;
+        if (name.contains("DIAMOND")) return 120.0;
+        if (name.contains("EMERALD")) return 70.0;
+        if (name.contains("SHULKER")) return 100.0;
+        if (name.contains("HEART_OF_THE_SEA")) return 200.0;
+        if (name.contains("GOLDEN_APPLE")) return 45.0;
+        if (name.contains("NETHERITE")) return 500.0;
+        if (name.contains("RAW_") || name.endsWith("_ORE")) return 18.0;
+        if (name.endsWith("_SPAWN_EGG")) return 35.0;
+        if (name.startsWith("MUSIC_DISC_")) return 60.0;
+        if (name.contains("POTION") || name.equals("EXPERIENCE_BOTTLE")) return 12.0;
+        if (name.contains("INGOT")) return name.contains("GOLD") ? 25.0 : 15.0;
+        if (name.contains("COAL") || name.equals("CHARCOAL")) return 4.0;
+        if (name.contains("LOG") || name.contains("WOOD") || name.contains("STEM")
+                || name.contains("HYPHAE")) return 3.0;
+        if (material.isEdible()) return 3.0;
+
+        short durability = material.getMaxDurability();
+        if (durability > 0) {
+            if (name.startsWith("NETHERITE_")) return 500.0;
+            if (name.startsWith("DIAMOND_")) return 180.0;
+            if (name.startsWith("IRON_")) return 45.0;
+            if (name.startsWith("GOLDEN_")) return 30.0;
+            if (name.startsWith("STONE_")) return 18.0;
+            if (name.startsWith("WOODEN_")) return 8.0;
+            return Math.max(8.0, Math.min(100.0, durability / 10.0));
+        }
+
+        if (material.isBlock()) return 1.0;
+        return 2.0;
     }
 
     private void applyPrices() {
