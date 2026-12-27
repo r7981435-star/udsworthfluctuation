@@ -1,9 +1,10 @@
 name: NotDonutMarket
-version: 1.3.0
+version: 1.4.0
 main: space.notds.market.NotDonutMarket
 api-version: '1.21'
 depend:
   - UltimateDonutSmp2
+  - ProtocolLib
 commands:
   market:
     description: View the Not Donut SMP item market
