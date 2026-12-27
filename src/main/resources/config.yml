@@ -1,0 +1,20 @@
+# Not Donut SMP dynamic market
+# Prices are changed in UDS2's live worth configuration only.
+# The original worth.yml is never overwritten.
+update-minutes: 15
+reapply-minutes: 1
+
+# Market multiplier limits relative to each item's original UDS2 price.
+minimum-multiplier: 0.75
+maximum-multiplier: 1.50
+
+# Per-update movement. Positive drift makes the long-term direction upward,
+# while random movement means individual updates can still go down.
+upward-drift: 0.003
+random-down: 0.012
+random-up: 0.018
+
+# Chance per update for a temporary market dip.
+crash-chance: 0.025
+crash-min: 0.03
+crash-max: 0.07
