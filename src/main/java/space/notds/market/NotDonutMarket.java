@@ -1,0 +1,218 @@
+package space.notds.market;
+
+import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.io.File;
+import java.io.IOException;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+
+public final class NotDonutMarket extends JavaPlugin {
+    private final Random random = new Random();
+    private final Map<String, Double> basePrices = new LinkedHashMap<>();
+    private final Map<String, Double> multipliers = new LinkedHashMap<>();
+
+    private Object udsWorthManager;
+    private Object udsWorthConfig;
+    private Method worthReload;
+    private Method worthResync;
+    private File dataFile;
+    private YamlConfiguration state;
+
+    @Override
+    public void onEnable() {
+        saveDefaultConfig();
+        if (!hookIntoUds2()) {
+            getLogger().severe("Could not hook into UltimateDonutSmp2's worth API. Disabling.");
+            Bukkit.getPluginManager().disablePlugin(this);
+            return;
+        }
+
+        dataFile = new File(getDataFolder(), "market-data.yml");
+        if (!dataFile.exists()) {
+            try {
+                getDataFolder().mkdirs();
+                dataFile.createNewFile();
+            } catch (IOException exception) {
+                getLogger().severe("Could not create market-data.yml: " + exception.getMessage());
+                Bukkit.getPluginManager().disablePlugin(this);
+                return;
+            }
+        }
+        state = YamlConfiguration.loadConfiguration(dataFile);
+
+        if (!capturePrices()) {
+            getLogger().severe("No numeric values were found under UDS2 worth.yml PRICES.");
+            Bukkit.getPluginManager().disablePlugin(this);
+            return;
+        }
+
+        saveState();
+        applyPrices();
+
+        long reapplyTicks = Math.max(1L, getConfig().getLong("reapply-minutes", 1L)) * 1200L;
+        long updateTicks = Math.max(1L, getConfig().getLong("update-minutes", 15L)) * 1200L;
+
+        Bukkit.getScheduler().runTaskTimer(this, this::applyPrices, reapplyTicks, reapplyTicks);
+        Bukkit.getScheduler().runTaskTimer(this, this::advanceMarket, updateTicks, updateTicks);
+
+        getLogger().info("Market enabled for " + basePrices.size() + " UDS2 worth entries.");
+    }
+
+    private boolean hookIntoUds2() {
+        Plugin uds = Bukkit.getPluginManager().getPlugin("UltimateDonutSmp2");
+        if (uds == null || !uds.isEnabled()) return false;
+        try {
+            Object configManager = uds.getClass().getMethod("getConfigManager").invoke(uds);
+            udsWorthConfig = configManager.getClass().getMethod("getWorth").invoke(configManager);
+            udsWorthManager = uds.getClass().getMethod("getWorthManager").invoke(uds);
+            worthReload = udsWorthManager.getClass().getMethod("reload");
+            worthResync = udsWorthManager.getClass().getMethod("resyncOnlineWorthDisplays");
+            return udsWorthConfig != null && udsWorthManager != null;
+        } catch (ReflectiveOperationException exception) {
+            getLogger().severe("UDS2 API hook failed: " + exception);
+            return false;
+        }
+    }
+
+    private boolean capturePrices() {
+        try {
+            Method getSection = udsWorthConfig.getClass().getMethod("getConfigurationSection", String.class);
+            ConfigurationSection prices = (ConfigurationSection) getSection.invoke(udsWorthConfig, "PRICES");
+            if (prices == null) return false;
+            collectPriceLeaves(prices, "PRICES");
+            return !basePrices.isEmpty();
+        } catch (ReflectiveOperationException exception) {
+            getLogger().severe("Could not read UDS2 PRICES section: " + exception);
+            return false;
+        }
+    }
+
+    private void collectPriceLeaves(ConfigurationSection section, String path) {
+        for (String key : section.getKeys(false)) {
+            String childPath = path + "." + key;
+            Object value = section.get(key);
+            if (value instanceof ConfigurationSection child) {
+                collectPriceLeaves(child, childPath);
+            } else if (value instanceof Number number) {
+                double base = number.doubleValue();
+                if (!Double.isFinite(base) || base <= 0.0) continue;
+                basePrices.put(childPath, base);
+                double savedBase = state.getDouble("base." + childPath, Double.NaN);
+                if (!Double.isFinite(savedBase) || savedBase <= 0.0) {
+                    state.set("base." + childPath, base);
+                } else {
+                    basePrices.put(childPath, savedBase);
+                }
+                double multiplier = state.getDouble("multipliers." + childPath, 1.0);
+                multipliers.put(childPath, clamp(multiplier,
+                        getConfig().getDouble("minimum-multiplier", 0.75),
+                        getConfig().getDouble("maximum-multiplier", 1.50)));
+            }
+        }
+    }
+
+    private void applyPrices() {
+        if (udsWorthConfig == null || udsWorthManager == null) return;
+        try {
+            Method set = udsWorthConfig.getClass().getMethod("set", String.class, Object.class);
+            for (Map.Entry<String, Double> entry : basePrices.entrySet()) {
+                double adjusted = entry.getValue() * multipliers.getOrDefault(entry.getKey(), 1.0);
+                set.invoke(udsWorthConfig, entry.getKey(), adjusted);
+            }
+            worthReload.invoke(udsWorthManager);
+            worthResync.invoke(udsWorthManager);
+        } catch (ReflectiveOperationException exception) {
+            getLogger().severe("Could not apply live UDS2 prices: " + exception);
+        }
+    }
+
+    private void advanceMarket() {
+        double min = getConfig().getDouble("minimum-multiplier", 0.75);
+        double max = getConfig().getDouble("maximum-multiplier", 1.50);
+        double drift = getConfig().getDouble("upward-drift", 0.003);
+        double down = getConfig().getDouble("random-down", 0.012);
+        double up = getConfig().getDouble("random-up", 0.018);
+        double crashChance = getConfig().getDouble("crash-chance", 0.025);
+        double crashMin = getConfig().getDouble("crash-min", 0.03);
+        double crashMax = getConfig().getDouble("crash-max", 0.07);
+
+        for (String path : multipliers.keySet()) {
+            double change = (random.nextDouble() * (down + up)) - down + drift;
+            if (random.nextDouble() < crashChance) {
+                change -= crashMin + random.nextDouble() * Math.max(0.0, crashMax - crashMin);
+            }
+            double current = multipliers.get(path);
+            multipliers.put(path, clamp(current * (1.0 + change), min, max));
+        }
+
+        saveState();
+        applyPrices();
+        getLogger().info("Market prices updated (" + multipliers.size() + " items).");
+    }
+
+    private double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private void saveState() {
+        if (state == null) return;
+        for (Map.Entry<String, Double> entry : basePrices.entrySet()) {
+            state.set("base." + entry.getKey(), entry.getValue());
+            state.set("multipliers." + entry.getKey(), multipliers.getOrDefault(entry.getKey(), 1.0));
+        }
+        try {
+            state.save(dataFile);
+        } catch (IOException exception) {
+            getLogger().severe("Could not save market-data.yml: " + exception.getMessage());
+        }
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (!command.getName().equalsIgnoreCase("market")) return false;
+        if (args.length > 0 && args[0].equalsIgnoreCase("reload")) {
+            if (!sender.hasPermission("notdonutmarket.admin")) {
+                sender.sendMessage(ChatColor.RED + "You don't have permission.");
+                return true;
+            }
+            reloadConfig();
+            applyPrices();
+            sender.sendMessage(ChatColor.GREEN + "Market configuration reloaded and live prices reapplied.");
+            return true;
+        }
+
+        sender.sendMessage(ChatColor.GOLD + "" + ChatColor.BOLD + "NOT DONUT SMP MARKET");
+        sender.sendMessage(ChatColor.GRAY + "Prices update every " + getConfig().getLong("update-minutes", 15) + " minutes.");
+        List<Map.Entry<String, Double>> movers = new ArrayList<>(multipliers.entrySet());
+        movers.sort(Comparator.comparingDouble(entry -> Math.abs(entry.getValue() - 1.0)));
+        int shown = 0;
+        for (int i = movers.size() - 1; i >= 0 && shown < 6; i--) {
+            Map.Entry<String, Double> entry = movers.get(i);
+            double percent = (entry.getValue() - 1.0) * 100.0;
+            ChatColor color = percent >= 0 ? ChatColor.GREEN : ChatColor.RED;
+            sender.sendMessage(ChatColor.GRAY + entry.getKey().replace("PRICES.", "") + ": "
+                    + color + String.format(java.util.Locale.US, "%+.1f%%", percent));
+            shown++;
+        }
+        sender.sendMessage(ChatColor.DARK_GRAY + "Admin: /market reload");
+        return true;
+    }
+
+    @Override
+    public void onDisable() {
+        saveState();
+    }
+}
