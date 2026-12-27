@@ -14,6 +14,25 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.inventory.InventoryView;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import com.comphenix.protocol.PacketType;
+import com.comphenix.protocol.ProtocolLibrary;
+import com.comphenix.protocol.ProtocolManager;
+import com.comphenix.protocol.events.PacketAdapter;
+import com.comphenix.protocol.events.PacketEvent;
+import com.comphenix.protocol.events.ListenerPriority;
+import com.comphenix.protocol.events.PacketContainer;
+
+import java.lang.reflect.InvocationTargetException;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
 
 import java.io.File;
 import java.io.IOException;
@@ -44,6 +63,11 @@ public final class NotDonutMarket extends JavaPlugin implements Listener {
     private BukkitTask marketUpdateTask;
     private BukkitTask economyEventTask;
     private double economyMultiplier = 1.0;
+    private ProtocolManager protocolManager;
+    private BukkitTask visibleLoreTask;
+    private final Map<UUID, Integer> containerStateIds = new HashMap<>();
+    private final Set<String> excludedTitleKeywords = new HashSet<>(List.of(
+            "shop", "sell", "auction", " ah", "ah ", "worth", "market", "price", "confirm sell"));
 
     @Override
     public void onEnable() {
@@ -94,6 +118,153 @@ public final class NotDonutMarket extends JavaPlugin implements Listener {
         getLogger().info("Market enabled for " + basePrices.size()
                 + " UDS2 worth entries. Global economy multiplier: "
                 + String.format(java.util.Locale.US, "%.3fx", economyMultiplier));
+    }
+
+    private boolean hookPacketDisplay() {
+        Plugin protocolLib = Bukkit.getPluginManager().getPlugin("ProtocolLib");
+        if (protocolLib == null || !protocolLib.isEnabled()) return false;
+        try {
+            protocolManager = ProtocolLibrary.getProtocolManager();
+            protocolManager.addPacketListener(new PacketAdapter(
+                    this, ListenerPriority.NORMAL,
+                    PacketType.Play.Server.WINDOW_ITEMS, PacketType.Play.Server.SET_SLOT) {
+                @Override
+                public void onPacketSending(PacketEvent event) {
+                    Player player = event.getPlayer();
+                    if (isExcludedInventory(player)) return;
+                    PacketContainer packet = event.getPacket();
+                    try {
+                        if (event.getPacketType() == PacketType.Play.Server.WINDOW_ITEMS) {
+                            if (packet.getIntegers().size() > 1) {
+                                containerStateIds.put(player.getUniqueId(), packet.getIntegers().read(1));
+                            }
+                            var items = packet.getItemListModifier();
+                            if (items.size() > 0) {
+                                List<ItemStack> source = items.read(0);
+                                if (source != null) {
+                                    List<ItemStack> changed = new ArrayList<>(source.size());
+                                    for (ItemStack item : source) changed.add(withCurrentWorthLore(item));
+                                    items.write(0, changed);
+                                }
+                            }
+                        } else {
+                            if (packet.getIntegers().size() > 1) {
+                                containerStateIds.put(player.getUniqueId(), packet.getIntegers().read(1));
+                            }
+                            var modifier = packet.getItemModifier();
+                            if (modifier.size() > 0) {
+                                ItemStack item = modifier.read(0);
+                                modifier.write(0, withCurrentWorthLore(item));
+                            }
+                        }
+                    } catch (RuntimeException exception) {
+                        getLogger().fine("Skipped an unsupported inventory packet for " + player.getName()
+                                + ": " + exception.getMessage());
+                    }
+                }
+            });
+            getLogger().info("ProtocolLib item display hook enabled; market lore is packet-only.");
+            return true;
+        } catch (Throwable exception) {
+            getLogger().severe("Could not register ProtocolLib packet listener: " + exception);
+            return false;
+        }
+    }
+
+    private boolean isExcludedInventory(Player player) {
+        if (player == null) return true;
+        String title;
+        try {
+            title = player.getOpenInventory().getTitle().toLowerCase(Locale.ROOT);
+        } catch (Throwable ignored) {
+            return false;
+        }
+        for (String keyword : excludedTitleKeywords) {
+            if (title.contains(keyword)) return true;
+        }
+        for (String keyword : getConfig().getStringList("lore-excluded-inventory-title-keywords")) {
+            if (!keyword.isBlank() && title.contains(keyword.toLowerCase(Locale.ROOT))) return true;
+        }
+        return false;
+    }
+
+    private ItemStack withCurrentWorthLore(ItemStack original) {
+        if (original == null || original.getType().isAir()) return original;
+        Double price = currentPrice(original.getType());
+        if (price == null || !Double.isFinite(price) || price <= 0.0) return original;
+
+        ItemStack display = original.clone();
+        ItemMeta meta = display.getItemMeta();
+        if (meta == null) return display;
+        List<String> lore = meta.hasLore() ? new ArrayList<>(meta.getLore()) : new ArrayList<>();
+        lore.removeIf(line -> {
+            String plain = ChatColor.stripColor(ChatColor.translateAlternateColorCodes('&', line));
+            return plain != null && plain.trim().matches("~?\\$\\s*[0-9][0-9,]*(\\.[0-9]+)?");
+        });
+
+        DecimalFormat format = new DecimalFormat("#,##0.##",
+                DecimalFormatSymbols.getInstance(Locale.US));
+        String worthLine = ChatColor.DARK_GRAY + "~" + ChatColor.COLOR_CHAR + "x00FC00$ "
+                + ChatColor.WHITE + format.format(price);
+        lore.add(worthLine);
+        meta.setLore(lore);
+        display.setItemMeta(meta);
+        return display;
+    }
+
+    private Double currentPrice(Material material) {
+        String suffix = "." + material.name();
+        for (Map.Entry<String, Double> entry : basePrices.entrySet()) {
+            if (entry.getKey().toUpperCase(Locale.ROOT).endsWith(suffix)) {
+                return entry.getValue() * multipliers.getOrDefault(entry.getKey(), 1.0) * economyMultiplier;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Re-sends only item slots that have a market price. The server inventory and its item NBT
+     * are never changed; this only updates the client-side view so an already-open tooltip can
+     * pick up a newly changed price without closing/reopening the GUI.
+     */
+    private void refreshVisibleInventoryLore() {
+        if (protocolManager == null) return;
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (isExcludedInventory(player)) continue;
+            InventoryView view = player.getOpenInventory();
+            int windowId;
+            try {
+                windowId = view.getWindowId();
+            } catch (Throwable ignored) {
+                windowId = 0;
+            }
+            int stateId = containerStateIds.getOrDefault(player.getUniqueId(), 0);
+            for (int slot = 0; slot < view.countSlots(); slot++) {
+                ItemStack actual = view.getItem(slot);
+                ItemStack display = withCurrentWorthLore(actual);
+                if (display == actual || display == null || display.getType().isAir()) continue;
+                try {
+                    PacketContainer update = protocolManager.createPacket(PacketType.Play.Server.SET_SLOT);
+                    update.getModifier().writeDefaults();
+                    var integers = update.getIntegers();
+                    if (integers.size() >= 3) {
+                        integers.write(0, windowId);
+                        integers.write(1, stateId);
+                        integers.write(2, slot);
+                    } else if (integers.size() >= 2) {
+                        integers.write(0, windowId);
+                        integers.write(1, slot);
+                    } else {
+                        continue;
+                    }
+                    update.getItemModifier().write(0, display);
+                    protocolManager.sendServerPacket(player, update, false);
+                } catch (InvocationTargetException | RuntimeException exception) {
+                    getLogger().fine("Could not update visible slot " + slot + " for "
+                            + player.getName() + ": " + exception.getMessage());
+                }
+            }
+        }
     }
 
     private boolean hookIntoUds2() {
