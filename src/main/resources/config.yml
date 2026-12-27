@@ -1,7 +1,11 @@
 # Not Donut SMP dynamic market
 # Prices are changed in UDS2's live worth configuration only.
 # The original worth.yml is never overwritten.
-update-minutes: 15
+update-min-seconds: 15
+update-max-seconds: 120
+preferred-min-seconds: 30
+preferred-max-seconds: 60
+preferred-chance: 0.70
 reapply-minutes: 1
 
 # Market multiplier limits relative to each item's original UDS2 price.
