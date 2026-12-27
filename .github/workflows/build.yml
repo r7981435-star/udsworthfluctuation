@@ -29,7 +29,7 @@ jobs:
         id: version
         shell: bash
         run: |
-          VERSION="$(sed -n 's/.*<version>\\([^<]*\\)<\\/version>.*/\\1/p' pom.xml | head -n 1)"
+          VERSION="$(awk -F'[<>]' '/<version>/{print $3; exit}' pom.xml)"
           JAR="target/notdonut-market-${VERSION}.jar"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "jar=${JAR}" >> "$GITHUB_OUTPUT"
