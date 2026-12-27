@@ -8,6 +8,11 @@ on:
 permissions:
   contents: write
 
+# Only the newest push to main should build/publish a release.
+concurrency:
+  group: notdonutmarket-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -30,6 +35,11 @@ jobs:
         shell: bash
         run: |
           VERSION="$(awk -F'[<>]' '/<version>/{print $3; exit}' pom.xml)"
+          PLUGIN_VERSION="$(awk '/^version:/{print $2; exit}' src/main/resources/plugin.yml)"
+          if [ "$VERSION" != "$PLUGIN_VERSION" ]; then
+            echo "Version mismatch: pom.xml=${VERSION}, plugin.yml=${PLUGIN_VERSION}" >&2
+            exit 1
+          fi
           JAR="target/notdonut-market-${VERSION}.jar"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "jar=${JAR}" >> "$GITHUB_OUTPUT"
