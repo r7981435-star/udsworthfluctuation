@@ -1,11 +1,46 @@
-# Ultimate Donut SMP V2 Market Simulation
+# NotDonutMarket
 
-This is a plugin that runs alongside Ultimate Donut SMP V2, and it simulates how the auction house is constantly moving prices around. This is a WIP and is made using ChatGPT. It may not work on every version, as it is made for Paper 26.4.1, but you can try on other versions. 
+A dynamic market simulation plugin that runs alongside **Ultimate Donut SMP V2**. It models the way DonutSMP's economy moves: individual item prices fluctuate, and occasionally the entire economy rises or drops together.
 
-Dependencies: 
-  <div></div>
-  - <a href="https://github.com/BeestoXd/UltimateDonutSMP-V2/tree/main">UltimateDonutSMP2</a>
-  <div></div>
-  - <a href="https://protocollib.net/">ProtocolLib</a>
-  <div></div>
-  - <a href="https://modrinth.com/plugin/placeholderapi">PlaceholderAPI</a>
+Built for Paper 26.4.1 / Java 25. Other versions may work, but are not guaranteed.
+
+## Features
+
+- Hooks into UltimateDonutSmp2's existing worth manager.
+- Keeps UDS2's existing `/worth` and `/sell` systems; it does not replace the economy.
+- Every player sees the same server-wide prices.
+- Individual item prices move independently every 15–120 seconds (usually 30–60 seconds).
+- Occasional market dips affect individual items.
+- **Whole-economy events** occasionally raise or drop the entire base economy, changing every item at once.
+- Saves base prices, item multipliers, and the global economy multiplier across restarts.
+- Adds generated starting values for vanilla items that do not already have a UDS2 worth entry.
+- Changes UDS2's live worth configuration in memory; it never overwrites UDS2's original `worth.yml`.
+
+## Dependencies
+
+- [UltimateDonutSMP2](https://github.com/BeestoXd/UltimateDonutSMP-V2/tree/main)
+
+ProtocolLib and PlaceholderAPI are planned/optional integrations; the current price engine does not require them.
+
+## Commands
+
+- `/market` — view the global economy level and biggest item price movements.
+- `/market reload` — reload this plugin's configuration and reapply prices (admin permission).
+
+Permission: `notdonutmarket.admin` (operator by default).
+
+## Configuration
+
+See `plugins/NotDonutMarket/config.yml`.
+
+The `economy-event-*` settings control economy-wide rises and drops. The global multiplier compounds over time and is clamped between `economy-minimum-multiplier` and `economy-maximum-multiplier`.
+
+## Releases and versioning
+
+Each change must bump the version in both `pom.xml` and `src/main/resources/plugin.yml`. Use semantic versions:
+
+- Patch (1.1.1): fixes and small corrections.
+- Minor (1.2.0): new features.
+- Major (2.0.0): breaking changes.
+
+Pushing a versioned commit to `main` builds the JAR and publishes a GitHub Release with the compiled JAR attached. The Actions artifact is also retained for 90 days.

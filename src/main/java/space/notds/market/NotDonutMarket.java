@@ -33,6 +33,8 @@ public final class NotDonutMarket extends JavaPlugin {
     private File dataFile;
     private YamlConfiguration state;
     private BukkitTask marketUpdateTask;
+    private BukkitTask economyEventTask;
+    private double economyMultiplier = 1.0;
 
     @Override
     public void onEnable() {
@@ -55,6 +57,10 @@ public final class NotDonutMarket extends JavaPlugin {
             }
         }
         state = YamlConfiguration.loadConfiguration(dataFile);
+        economyMultiplier = clamp(
+                state.getDouble("economy-multiplier", 1.0),
+                getConfig().getDouble("economy-minimum-multiplier", 0.35),
+                getConfig().getDouble("economy-maximum-multiplier", 2.50));
 
         if (!capturePrices()) {
             getLogger().severe("Could not find UDS2 worth.yml PRICES section or any configured prices.");
@@ -69,8 +75,11 @@ public final class NotDonutMarket extends JavaPlugin {
         long reapplyTicks = Math.max(1L, getConfig().getLong("reapply-minutes", 1L)) * 1200L;
         Bukkit.getScheduler().runTaskTimer(this, this::applyPrices, reapplyTicks, reapplyTicks);
         scheduleNextMarketUpdate();
+        scheduleNextEconomyEvent();
 
-        getLogger().info("Market enabled for " + basePrices.size() + " UDS2 worth entries.");
+        getLogger().info("Market enabled for " + basePrices.size()
+                + " UDS2 worth entries. Global economy multiplier: "
+                + String.format(java.util.Locale.US, "%.3fx", economyMultiplier));
     }
 
     private boolean hookIntoUds2() {
@@ -154,10 +163,6 @@ public final class NotDonutMarket extends JavaPlugin {
                 + basePrices.size() + ".");
     }
 
-    /*
-     * Conservative generated starting prices for materials missing from UDS2's
-     * worth.yml. These are only used when UDS2 has no configured price.
-     */
     private double estimateBasePrice(Material material) {
         String name = material.name();
         if (name.equals("DRAGON_EGG")) return 5000.0;
@@ -174,7 +179,6 @@ public final class NotDonutMarket extends JavaPlugin {
         if (name.contains("SHULKER")) return 100.0;
         if (name.contains("HEART_OF_THE_SEA")) return 200.0;
         if (name.contains("GOLDEN_APPLE")) return 45.0;
-        if (name.contains("NETHERITE")) return 500.0;
         if (name.contains("RAW_") || name.endsWith("_ORE")) return 18.0;
         if (name.endsWith("_SPAWN_EGG")) return 35.0;
         if (name.startsWith("MUSIC_DISC_")) return 60.0;
@@ -205,7 +209,8 @@ public final class NotDonutMarket extends JavaPlugin {
         try {
             Method set = udsWorthConfig.getClass().getMethod("set", String.class, Object.class);
             for (Map.Entry<String, Double> entry : basePrices.entrySet()) {
-                double adjusted = entry.getValue() * multipliers.getOrDefault(entry.getKey(), 1.0);
+                double itemMultiplier = multipliers.getOrDefault(entry.getKey(), 1.0);
+                double adjusted = entry.getValue() * itemMultiplier * economyMultiplier;
                 set.invoke(udsWorthConfig, entry.getKey(), adjusted);
             }
             worthReload.invoke(udsWorthManager);
@@ -236,11 +241,10 @@ public final class NotDonutMarket extends JavaPlugin {
             seconds = random.nextInt(Math.max(1, max - longMin + 1)) + longMin;
         }
 
-        long delayTicks = seconds * 20L;
         marketUpdateTask = Bukkit.getScheduler().runTaskLater(this, () -> {
             advanceMarket();
             scheduleNextMarketUpdate();
-        }, delayTicks);
+        }, seconds * 20L);
     }
 
     private void advanceMarket() {
@@ -264,7 +268,57 @@ public final class NotDonutMarket extends JavaPlugin {
 
         saveState();
         applyPrices();
-        getLogger().info("Market prices updated (" + multipliers.size() + " items).");
+        getLogger().info("Individual market prices updated (" + multipliers.size() + " items).");
+    }
+
+    private void scheduleNextEconomyEvent() {
+        if (economyEventTask != null) economyEventTask.cancel();
+
+        int minMinutes = Math.max(1, getConfig().getInt("economy-event-min-minutes", 8));
+        int maxMinutes = Math.max(minMinutes, getConfig().getInt("economy-event-max-minutes", 20));
+        int minutes = random.nextInt(maxMinutes - minMinutes + 1) + minMinutes;
+
+        economyEventTask = Bukkit.getScheduler().runTaskLater(this, () -> {
+            triggerEconomyEvent();
+            scheduleNextEconomyEvent();
+        }, minutes * 1200L);
+    }
+
+    /** Occasionally shifts every item's effective base value in the same direction. */
+    private void triggerEconomyEvent() {
+        double chance = clamp(getConfig().getDouble("economy-event-chance", 0.70), 0.0, 1.0);
+        if (random.nextDouble() > chance) {
+            getLogger().info("No economy-wide event this cycle.");
+            return;
+        }
+
+        boolean increase = random.nextBoolean();
+        double low = getConfig().getDouble(
+                increase ? "economy-increase-min" : "economy-drop-min",
+                increase ? 1.20 : 0.55);
+        double high = getConfig().getDouble(
+                increase ? "economy-increase-max" : "economy-drop-max",
+                increase ? 1.55 : 0.80);
+        if (high < low) {
+            double swap = low;
+            low = high;
+            high = swap;
+        }
+
+        double factor = low + random.nextDouble() * (high - low);
+        double previous = economyMultiplier;
+        economyMultiplier = clamp(
+                economyMultiplier * factor,
+                getConfig().getDouble("economy-minimum-multiplier", 0.35),
+                getConfig().getDouble("economy-maximum-multiplier", 2.50));
+
+        saveState();
+        applyPrices();
+
+        double percent = (factor - 1.0) * 100.0;
+        getLogger().info(String.format(java.util.Locale.US,
+                "ECONOMY-WIDE %s: factor %.2fx (%+.1f%%); global level %.3fx -> %.3fx.",
+                increase ? "BOOM" : "DROP", factor, percent, previous, economyMultiplier));
     }
 
     private double clamp(double value, double min, double max) {
@@ -273,6 +327,7 @@ public final class NotDonutMarket extends JavaPlugin {
 
     private void saveState() {
         if (state == null) return;
+        state.set("economy-multiplier", economyMultiplier);
         for (Map.Entry<String, Double> entry : basePrices.entrySet()) {
             state.set("base." + entry.getKey(), entry.getValue());
             state.set("multipliers." + entry.getKey(), multipliers.getOrDefault(entry.getKey(), 1.0));
@@ -293,20 +348,30 @@ public final class NotDonutMarket extends JavaPlugin {
                 return true;
             }
             reloadConfig();
+            economyMultiplier = clamp(economyMultiplier,
+                    getConfig().getDouble("economy-minimum-multiplier", 0.35),
+                    getConfig().getDouble("economy-maximum-multiplier", 2.50));
             applyPrices();
             scheduleNextMarketUpdate();
+            scheduleNextEconomyEvent();
+            saveState();
             sender.sendMessage(ChatColor.GREEN + "Market configuration reloaded and live prices reapplied.");
             return true;
         }
 
         sender.sendMessage(ChatColor.GOLD + "" + ChatColor.BOLD + "NOT DONUT SMP MARKET");
-        sender.sendMessage(ChatColor.GRAY + "Prices update every 15-120 seconds (usually 30-60).");
+        sender.sendMessage(ChatColor.YELLOW + String.format(java.util.Locale.US,
+                "Whole economy: %.3fx (%+.1f%%)",
+                economyMultiplier, (economyMultiplier - 1.0) * 100.0));
+        sender.sendMessage(ChatColor.GRAY + "Item prices update every 15-120 seconds (usually 30-60).");
+        sender.sendMessage(ChatColor.GRAY + "Economy-wide booms/drops can affect every item at once.");
+
         List<Map.Entry<String, Double>> movers = new ArrayList<>(multipliers.entrySet());
         movers.sort(Comparator.comparingDouble(entry -> Math.abs(entry.getValue() - 1.0)));
         int shown = 0;
         for (int i = movers.size() - 1; i >= 0 && shown < 6; i--) {
             Map.Entry<String, Double> entry = movers.get(i);
-            double percent = (entry.getValue() - 1.0) * 100.0;
+            double percent = (entry.getValue() * economyMultiplier - 1.0) * 100.0;
             ChatColor color = percent >= 0 ? ChatColor.GREEN : ChatColor.RED;
             sender.sendMessage(ChatColor.GRAY + entry.getKey().replace("PRICES.", "") + ": "
                     + color + String.format(java.util.Locale.US, "%+.1f%%", percent));
@@ -319,6 +384,7 @@ public final class NotDonutMarket extends JavaPlugin {
     @Override
     public void onDisable() {
         if (marketUpdateTask != null) marketUpdateTask.cancel();
+        if (economyEventTask != null) economyEventTask.cancel();
         saveState();
     }
 }
